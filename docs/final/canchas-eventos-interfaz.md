@@ -1,26 +1,39 @@
-# Canchas y Eventos: interfaz de gestión
+# Canchas y Eventos: acceso por rol
 
-Los clientes de los puertos 3003 y 3004 usan `clientes/vitrina/` con perfiles separados. El rediseño toma de Aula la tipografía, las tarjetas, el espacio y los mensajes en lenguaje de usuario; mantiene la configuración, el aislamiento por tenant, los endpoints y las firmas existentes.
+Los puertos 3003 y 3004 comparten clientes/vitrina, con perfiles y tenants independientes. Conservan el diseño verde de Canchas y violeta de Eventos.
 
-- **Canchas:** turnos de fútbol 5, cancha/fecha/hora, lugares para jugar y jugadores. Identidad verde con una ilustración de cancha realizada en CSS.
-- **Eventos:** lugar/fecha/hora, entradas y asistentes. Identidad violeta con una ilustración de entrada realizada en CSS.
-- Resumen de actividades, lugares disponibles y confirmaciones; búsqueda por nombre/lugar y filtros de disponibilidad.
-- Detalle con alta de reserva, resultado pendiente/confirmado/rechazado/cancelado, cierre y reapertura de inscripciones. Sin disponibilidad no se ofrecen nuevas reservas desde el formulario.
-- Las listas permiten ver todas las reservas en tandas de 50; no quedan ocultas detrás de un límite de 100.
-- Un reintento para la misma actividad y persona conserva la clave en memoria durante esta sesión de página. Al cambiar de actividad, la solicitud en vuelo conserva su destino original. No se promete persistencia de la clave al recargar la página.
-- Actividad reciente en lenguaje de usuario. Los datos de integración y consulta por identificador quedan en un panel desplegable.
-- Son paneles del organizador, como antes: este cambio no incorpora login, roles, pagos ni una base propia.
+## Personas y permisos
 
-## Comprobaciones
+- Administrador: crea turnos o eventos, define capacidad y datos de lugar/fecha/hora, consulta las reservas y abre o cierra inscripciones.
+- El administrador no puede crear reservas para otras personas: el formulario se oculta y el servidor rechaza esa acción con HTTP 403.
+- Jugador: elige un turno de fútbol 5 y solicita un lugar para sí. No alquila la cancha completa.
+- Asistente: elige un evento y reserva su entrada. No incluye pagos.
+- Cada persona ve sus solicitudes, sus estados y la opción de cancelar las activas. El servidor toma la identidad de la sesión; no permite suplantarla con un campo del formulario. El detalle no expone participantes ajenos.
 
-`npm test --prefix reserva-cupos/clientes/vitrina`: **25 aprobadas, 0 fallidas, 0 omitidas**. Incluye ocho pruebas de interacción con jsdom (solo desarrollo), además de las rutas, firmas, política CSP, metadata y proyección existentes. Se verificaron sintaxis y ausencia de espacios finales.
+La identidad pertenece al cliente. El contrato de la API central y sus garantías de cupos, idempotencia, cola y webhooks se mantienen. Cada cliente tiene su cookie (aula_sesion, canchas_sesion, eventos_sesion), contraseñas con scrypt, sesión HttpOnly/Secure/SameSite y protección CSRF. Las claves del tenant permanecen en el servidor. Las claves de idempotencia de usuarios se separan por participante.
 
-La herramienta del navegador falló antes de poder mostrar la vista previa. La revisión visual y la operación con los contenedores del equipo siguen pendientes; las pruebas del DOM no sustituyen esa revisión.
+## Cuentas locales
 
-Desde `reserva-cupos`:
+El preparador agrega únicamente las cuentas que faltan, sin cambiar las existentes. En seguridad/local/accesos-locales.txt aparecen las contraseñas bajo estos nombres:
+
+- canchas.admin, canchas.jugador1 y canchas.jugador2.
+- eventos.admin, eventos.asistente1 y eventos.asistente2.
+
+Para entrar se usa admin, jugador1/jugador2 o asistente1/asistente2, sin el prefijo del cliente. Los archivos usuarios.json montados en cada contenedor contienen hashes; el archivo de contraseñas en texto no se monta ni se versiona. Las sesiones vencen y se pierden al reiniciar el cliente; las reservas se reconstruyen desde el feed.
+
+## Validación local
+
+Pruebas de Vitrina: 31 aprobadas, sin fallos ni omisiones. Incluyen ambos perfiles, interacción de administrador y usuario, CSRF, identidad de sesión, filtrado de reservas ajenas, rechazo de cancelación ajena, firmas, idempotencia y proyección.
+
+Regresión de Aula: 26 aprobadas, 5 omitidas por requerir Prism, sin fallos. La seguridad común se extrajo a compartido/src/seguridad-personas.js y Aula conserva su interfaz anterior.
+
+La ejecución con Docker y la revisión visual del nuevo login quedan pendientes en el equipo: esta sesión no tiene acceso a la tubería del motor Docker.
+
+Desde reserva-cupos:
 
 ```powershell
+node scripts/sistema.js preparar
 docker compose -f docker-compose.yml -f docker-compose.particiones.yml up -d --build --no-deps --wait --wait-timeout 180 canchas eventos
 ```
 
-Abrir https://localhost:3003 y https://localhost:3004 y recargar con Ctrl+F5. En cada cliente: crear una actividad con sus campos de dominio, reservar una persona, esperar la confirmación, cancelar, comprobar filtros, cerrar/reabrir y revisar una ventana angosta. Las actividades de prueba permanecen en el tenant; no se borran volúmenes.
+Abrir https://localhost:3003 y https://localhost:3004, recargar con Ctrl+F5. Como admin, crear una actividad; cerrar sesión y entrar como jugador1 o asistente1 para reservar, esperar la confirmación y cancelar. Entrar con la segunda persona y verificar que no ve las reservas de la primera. No se borran volúmenes ni datos existentes.

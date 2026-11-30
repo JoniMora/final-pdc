@@ -13,7 +13,7 @@ async function esperar(fn) {
     }
     assert.fail("La pantalla no alcanzó el estado esperado");
 }
-async function pantalla(t, dominio) {
+async function pantalla(t, dominio, rol="administrador") {
     const dom = new JSDOM(
         fs.readFileSync(path.join(publicos, "index.html"), "utf8"),
         {
@@ -75,7 +75,9 @@ async function pantalla(t, dominio) {
         llamadas.push({ url, ...opciones });
         let datos,
             status = 200;
-        if (url === "/api/config") datos = cfg;
+        if (url === "/auth/me") datos = {usuario:{usuario:"persona",rol,participante:"jugador-1"},csrf:"csrf-prueba"};
+        else if (url === "/api/mis-reservas") datos = reservas;
+        else if (url === "/api/config") datos = cfg;
         else if (url === "/api/estado") {
             if (control.fallarEstado) throw Error("red");
             datos = estado;
@@ -205,47 +207,23 @@ for (const dominio of ["canchas", "eventos"]) {
             );
         },
     );
-    test(dominio + ": reservar, confirmar, cancelar y cerrar", async (t) => {
-        const { w, $, abrir, refrescar, reservas, actividad } = await pantalla(
-            t,
-            dominio,
-        );
+    test(dominio + ": administrador gestiona sin reservar manualmente", async t => {
+        const {w,$,abrir,llamadas,actividad}=await pantalla(t,dominio);
         await abrir();
-        assert.equal(
-            $("boton-reservar").textContent,
-            dominio === "canchas" ? "Sumar jugador" : "Reservar entrada",
-        );
-        $("participante").value = "Persona";
-        $("form-reserva").dispatchEvent(
-            new w.Event("submit", { cancelable: true }),
-        );
-        await esperar(
-            () => reservas.length === 1 && !$("boton-reservar").disabled,
-        );
-        assert.match(
-            $("resultado-reserva").textContent,
-            /Esperá la confirmación/,
-        );
-        reservas[0].estado = "confirmada";
-        actividad.conteo.pendiente = 0;
-        actividad.conteo.confirmada++;
-        await refrescar();
-        assert.match($("resultado-reserva").textContent, /¡Listo!/);
-        w.document.querySelector(".reserva button").click();
-        await esperar(() => reservas[0].estado === "cancelada");
-        await refrescar();
-        assert.match($("resultado-reserva").textContent, /cancelada/);
+        assert.equal(w.document.querySelector(".agregar-reserva").hidden,true);
+        assert.equal($("detalle-reservas").textContent.includes("null"), false);
+        assert.equal([...$("detalle-reservas").childNodes].every(n => n.nodeType === 1), true);
+        $("form-reserva").dispatchEvent(new w.Event("submit",{cancelable:true}));
+        await new Promise(r=>setImmediate(r));
+        assert.equal(llamadas.some(x=>x.url.endsWith("/reservas")),false);
         $("boton-estado").click();
-        await esperar(
-            () => actividad.estado === "cerrada" && !$("boton-estado").disabled,
-        );
-        assert.equal($("boton-reservar").disabled, true);
-        assert.match($("nota-reserva").textContent, /cerradas/);
+        await esperar(()=>actividad.estado === "cerrada" && !$("boton-estado").disabled && !$("actualizar").disabled);
+        await new Promise(r=>setImmediate(r));
     });
 }
 test("sin cupos y reintento de red con la misma clave", async (t) => {
     const { w, $, abrir, refrescar, actividad, control, llamadas, reservas } =
-        await pantalla(t, "eventos");
+        await pantalla(t, "eventos", "asistente");
     await abrir();
     actividad.cupos_disponibles = 0;
     await refrescar();
@@ -267,7 +245,8 @@ test("sin cupos y reintento de red con la misma clave", async (t) => {
     $("form-reserva").dispatchEvent(
         new w.Event("submit", { cancelable: true }),
     );
-    await esperar(() => reservas.length === 1 && !$("boton-reservar").disabled);
+    await esperar(() => reservas.length === 1 && !$("actualizar").disabled);
+    await new Promise(r=>setImmediate(r));
     const posts = llamadas.filter(
         (x) => x.url.endsWith("/reservas") && x.method === "POST",
     );
@@ -302,4 +281,15 @@ test("más de cien reservas accesibles y aviso de desconexión", async (t) => {
     assert.equal($("aviso").classList.contains("oculto"), false);
     assert.equal($("boton-reservar").disabled, true);
     assert.match($("aviso").textContent, /desactualizados/);
+});
+
+for(const dominio of ["canchas","eventos"]) test(dominio+": usuario reserva para sí y ve sus solicitudes",async t=>{
+ const {$,w,abrir,llamadas,reservas,refrescar}=await pantalla(t,dominio,dominio==="canchas"?"jugador":"asistente");
+ assert.equal($("nueva").hidden,true);assert.equal($("boton-estado").hidden,true);
+ assert.equal(w.document.querySelector(".lateral").hidden,true);assert.equal($("mis-reservas").hidden,false);
+ await abrir();assert.equal($("participante").closest("label").hidden,true);
+ $("form-reserva").dispatchEvent(new w.Event("submit",{cancelable:true}));
+ await esperar(()=>llamadas.some(x=>x.url.endsWith("/reservas")));
+ const envio=llamadas.find(x=>x.url.endsWith("/reservas"));assert.equal(JSON.parse(envio.body).participante,undefined);assert.equal(envio.headers["X-CSRF-Token"],"csrf-prueba");
+ await esperar(()=>reservas.length===1);await refrescar();assert.match($("mis-lista").textContent,/Pendiente/);
 });

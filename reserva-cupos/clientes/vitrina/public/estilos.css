@@ -1021,3 +1021,28 @@ footer {
         bottom: 16px;
     }
 }
+
+[hidden] { display: none !important; }
+.acceso { max-width:440px; margin:2rem auto; padding:2rem; border:1px solid var(--borde); border-radius:12px; }
+.acceso input { width:100%; margin:0.5rem 0 1rem; }
+
+.tablero:has(> .lateral[hidden]) { grid-template-columns: 1fr; }
+#mis-reservas { margin-top:2rem; padding:1.5rem; border:1px solid var(--borde); border-radius:12px; }
+
+/* Reservas propias: nombre flexible y acciones separadas. */
+#mis-lista { margin-top: 20px; }
+.mi-reserva {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    padding: 20px 0;
+    border-bottom: 1px solid var(--borde);
+}
+.mi-reserva:last-child { border-bottom: 0; }
+.mi-reserva-nombre { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 15px; }
+.mi-reserva > .boton { min-height: 44px; flex-shrink: 0; }
+@media (max-width: 540px) {
+    .mi-reserva { flex-wrap: wrap; gap: 12px; }
+    .mi-reserva-nombre { flex-basis: 100%; }
+    .mi-reserva > .boton { margin-left: auto; }
+}

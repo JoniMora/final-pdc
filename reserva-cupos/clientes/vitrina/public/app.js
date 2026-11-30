@@ -30,6 +30,8 @@ const ETIQUETAS = {
 };
 
 let config = null;
+let sesion = null;
+const esAdmin = () => sesion?.usuario.rol === "administrador";
 let estado = null;
 let firmaLista = "";
 let firmaWebhooks = "";
@@ -119,7 +121,7 @@ async function pedir(url, { metodo = "GET", cuerpo } = {}) {
         cache: "no-store",
         signal: AbortSignal.timeout(30000),
         headers:
-            cuerpo !== undefined ? { "Content-Type": "application/json" } : {},
+            { ...(cuerpo !== undefined ? { "Content-Type": "application/json" } : {}), ...(metodo !== "GET" && sesion ? { "X-CSRF-Token": sesion.csrf } : {}) },
         body: cuerpo !== undefined ? JSON.stringify(cuerpo) : undefined,
     });
     const esJson = (respuesta.headers.get("content-type") || "").includes(
@@ -127,9 +129,10 @@ async function pedir(url, { metodo = "GET", cuerpo } = {}) {
     );
     const datos = esJson ? await respuesta.json() : null;
 
+    if (respuesta.status === 401) location.replace("/login.html");
     if (!respuesta.ok) {
         throw Object.assign(
-            new Error(datos?.mensaje || `HTTP ${respuesta.status}`),
+            new Error(datos?.mensaje || datos?.error || `HTTP ${respuesta.status}`),
             { status: respuesta.status },
         );
     }
@@ -222,7 +225,7 @@ function pintarTenant() {
         .filter((a) => a.estado === "abierta")
         .reduce((n, a) => n + a.cupos_disponibles, 0);
     $("total-confirmadas").textContent = actividades.reduce(
-        (n, a) => n + a.conteo.confirmada,
+        (n, a) => n + (a.conteo?.confirmada || 0),
         0,
     );
     $("resumen-abiertas").textContent =
@@ -307,7 +310,7 @@ function pintarActividades() {
                 h(
                     "p",
                     { clase: "sutil" },
-                    `Usá “${textos.nueva}” para empezar a organizar tus reservas.`,
+                    esAdmin() ? `Usá “${textos.nueva}” para empezar a organizar tus reservas.` : "Cuando se publiquen nuevas actividades, vas a poder anotarte acá.",
                 ),
             ),
         );
@@ -414,7 +417,8 @@ async function actualizar() {
             estado = (await pedir("/api/estado")).datos;
             pintarTenant();
             pintarActividades();
-            pintarWebhooks();
+            if (esAdmin()) pintarWebhooks();
+            else await pintarPropias();
             if (detalleId) await refrescarDetalle();
         } catch {
             $("sincronizacion").textContent = "Sin conexión";
@@ -536,17 +540,18 @@ function pintarDetalle(datos) {
     $("detalle-progreso").style.width =
         `${Math.min(100, (ocupados / actividad.capacidad) * 100)}%`;
 
-    const abierta = actividad.estado === "abierta";
+    const propiaActiva = !esAdmin() && reservas.some(r => ["pendiente", "confirmada"].includes(r.estado));
+    const abierta = actividad.estado === "abierta" && !propiaActiva;
     $("boton-reservar").disabled =
         !abierta || actividad.cupos_disponibles <= 0 || reservando;
     $("boton-reservar").textContent = reservando
         ? "Enviando…"
         : textos.reservar;
-    $("nota-reserva").textContent = !abierta
+    $("nota-reserva").textContent = propiaActiva ? "Ya solicitaste tu lugar. Podés seguir el estado en tus reservas." : !abierta
         ? "Las inscripciones están cerradas."
         : actividad.cupos_disponibles <= 0
           ? textos.sinCupo
-          : "Ingresá la persona y esperá la confirmación de su lugar.";
+          : esAdmin() ? "Ingresá la persona y esperá la confirmación de su lugar." : "Tu solicitud se confirma cuando el servicio asigna el lugar.";
     $("participante").disabled =
         !abierta || actividad.cupos_disponibles <= 0 || reservando;
     $("boton-estado").disabled = cambiandoEstado;
@@ -580,7 +585,7 @@ function pintarDetalle(datos) {
     const visibles = filtradas.slice(0, visiblesReservas);
     $("ver-mas").hidden = filtradas.length <= visibles.length;
     $("detalle-reservas").replaceChildren(
-        ...visibles.map((reserva) =>
+        ...[...visibles.map((reserva) =>
             h(
                 "li",
                 { clase: "reserva" },
@@ -622,6 +627,7 @@ function pintarDetalle(datos) {
                   "Todavía no hay reservas en este estado.",
               )
             : null,
+        ].filter(elemento => elemento !== null),
     );
 }
 
@@ -629,7 +635,8 @@ function pintarDetalle(datos) {
 // ante errores de red, 429 o 503 la repiten y el servicio no duplica.
 async function reservar(evento) {
     evento.preventDefault();
-    const participante = $("participante").value.trim();
+    if (esAdmin()) return;
+    const participante = esAdmin() ? $("participante").value.trim() : sesion.usuario.participante;
     const id = detalleId;
     if (
         !participante ||
@@ -652,7 +659,7 @@ async function reservar(evento) {
     try {
         const { datos } = await pedir("/api/actividades/" + id + "/reservas", {
             metodo: "POST",
-            cuerpo: { participante, clave },
+            cuerpo: { ...(esAdmin() ? { participante } : {}), clave },
         });
         intentos.delete(intentoId);
         if (detalleId === id) {
@@ -823,10 +830,19 @@ async function buscar(evento) {
     if (id) await abrirDetalle(id);
 }
 
+async function pintarPropias() {
+    const reservas = (await pedir("/api/mis-reservas")).datos;
+    $("mis-lista").replaceChildren(...(reservas.length ? reservas.map(r => h("li", { clase: "mi-reserva" },
+        h("strong", { clase: "mi-reserva-nombre" }, r.nombre_actividad), chip(r.estado),
+        ["pendiente", "confirmada"].includes(r.estado) ? h("button", {type:"button", clase:"boton enlace", onclick: async () => { await cancelar(r); await actualizar(); }}, "Cancelar") : null
+    )) : [h("li", {}, "Todavía no tenés reservas en este espacio.")]));
+}
+
 // --- Arranque ------------------------------------------------------------
 
 async function iniciar() {
     config = (await pedir("/api/config")).datos;
+    sesion = (await pedir("/auth/me")).datos;
 
     textos = DOMINIOS[config.id];
     if (!textos) throw Error("Perfil no disponible");
@@ -889,6 +905,23 @@ async function iniciar() {
         boton.addEventListener("click", () => boton.closest("dialog").close());
     }
 
+    $("persona").textContent = sesion.usuario.usuario;
+    $("salir").addEventListener("click", async () => { await pedir("/auth/logout", { metodo: "POST", cuerpo: {} }); location.replace("/login.html"); });
+    document.querySelector(".agregar-reserva").hidden = esAdmin();
+    if (!esAdmin()) {
+        $("nueva").hidden = true;
+        $("boton-estado").hidden = true;
+        document.querySelector(".lateral").hidden = true;
+        document.querySelector(".resumen").hidden = true;
+        $("participante").closest("label").hidden = true;
+        $("participante").required = false;
+        $("mis-reservas").hidden = false;
+        $("mis-titulo").textContent = config.id === "canchas" ? "Mis turnos" : "Mis entradas";
+        textos = { ...textos, reservar: config.id === "canchas" ? "Anotarme" : "Reservar mi entrada" };
+        $("titulo-reserva").textContent = textos.reservar;
+        $("titulo-reservas").textContent = "Mis solicitudes";
+        $("descripcion").textContent = config.id === "canchas" ? "Elegí un partido, anotate y seguí la confirmación de tu lugar." : "Elegí un evento, reservá tu entrada y seguí su confirmación.";
+    }
     const ciclo = async () => {
         if (!document.hidden) await actualizar();
         setTimeout(ciclo, 5000);

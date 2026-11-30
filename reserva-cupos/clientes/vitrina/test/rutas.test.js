@@ -13,6 +13,7 @@ const { crearContratoHttp } = require("../../../compartido/src/contrato");
 // La app real (rutas, firma, contrato) frente a una API simulada. Corre por
 // HTTP: el transporte cifrado se prueba en pruebas/seguridad.
 
+const {crearSeguridad,hashPassword}=require("../../../compartido/src/seguridad-personas");
 const SECRETO = crypto.randomBytes(32);
 const ACTIVIDAD = "019a0000-0000-7000-8000-000000000001";
 const AJENA = "019a0000-0000-7000-8000-0000000000ff";
@@ -33,7 +34,7 @@ function firmar(cuerpo, secreto = SECRETO, t = Math.floor(Date.now() / 1000)) {
     return `t=${t},v1=${crypto.createHmac("sha256", secreto).update(`${t}.${cuerpo}`).digest("hex")}`;
 }
 
-async function levantar(t, respuestas = {}) {
+async function levantar(t, respuestas = {}, dominio="canchas", usuario="admin") {
     const directorio = fs.mkdtempSync(path.join(os.tmpdir(), "vitrina-"));
     fs.writeFileSync(path.join(directorio, "clave-api"), "rc_prueba\n");
     fs.writeFileSync(path.join(directorio, "webhook-secreto"), SECRETO.toString("hex"));
@@ -51,7 +52,8 @@ async function levantar(t, respuestas = {}) {
     const proyeccion = crearProyeccion();
     const sincronizaciones = [];
     const app = crearApp({
-        perfil: perfil("canchas"),
+        seguridad: crearSeguridad({secure:false,cookie:dominio+"_sesion",cargarUsuarios:async()=>[{usuario:"admin",rol:"administrador",passwordHash:await hashPassword("prueba")},{usuario:"jugador1",rol:dominio==="canchas"?"jugador":"asistente",participante:"jugador-1",passwordHash:await hashPassword("prueba")}],roles:["administrador","jugador","asistente"]}),
+        perfil: perfil(dominio),
         api,
         credenciales: crearCredenciales(directorio),
         proyeccion,
@@ -66,13 +68,16 @@ async function levantar(t, respuestas = {}) {
     });
 
     const base = `http://127.0.0.1:${servidor.address().port}`;
+    const login = await fetch(`${base}/auth/login`, {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({usuario,password:"prueba"})});
+    const acceso=await login.json();
+    const headers={Cookie:login.headers.get("set-cookie").split(";")[0],"X-CSRF-Token":acceso.csrf};
     const json = (metodo, ruta, cuerpo, encabezados = {}) => fetch(`${base}${ruta}`, {
         method: metodo,
-        headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", ...encabezados },
+        headers: { "Content-Type": "application/json", "Sec-Fetch-Site": "same-origin", ...headers, ...encabezados },
         body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo)
     });
 
-    return { base, llamadas, proyeccion, sincronizaciones, json };
+    return { base, llamadas, proyeccion, sincronizaciones, json, headers };
 }
 
 function webhook(base, evento, firma) {
@@ -89,13 +94,13 @@ const evento = (estado, version) => ({
 });
 
 test("un webhook firmado se aplica; uno repetido no cambia nada", async t => {
-    const { base, proyeccion, sincronizaciones } = await levantar(t);
+    const { base, proyeccion, sincronizaciones, json } = await levantar(t);
     proyeccion.aplicarActividad(actividad);
 
     assert.equal((await webhook(base, evento("confirmada", 2))).status, 204);
     assert.equal((await webhook(base, evento("confirmada", 2))).status, 204);
 
-    const estado = await (await fetch(`${base}/api/estado`)).json();
+    const estado = await (await json("GET", "/api/estado")).json();
     assert.equal(estado.actividades[0].conteo.confirmada, 1);
     assert.deepEqual(estado.webhooks.map(w => w.aplicado), [false, true]);
     assert.deepEqual(estado.recibidos, { validos: 2, rechazados: 0 });
@@ -103,13 +108,13 @@ test("un webhook firmado se aplica; uno repetido no cambia nada", async t => {
 });
 
 test("una firma inválida o con otro secreto se rechaza con 401 y queda a la vista", async t => {
-    const { base } = await levantar(t);
+    const { base, json } = await levantar(t);
 
     assert.equal((await webhook(base, evento("confirmada", 2), "t=1,v1=00")).status, 401);
     const cuerpo = JSON.stringify(evento("confirmada", 2));
     assert.equal((await webhook(base, evento("confirmada", 2), firmar(cuerpo, crypto.randomBytes(32)))).status, 401);
 
-    const estado = await (await fetch(`${base}/api/estado`)).json();
+    const estado = await (await json("GET", "/api/estado")).json();
     assert.equal(estado.actividades.length, 0);
     assert.deepEqual(estado.recibidos, { validos: 0, rechazados: 2 });
     assert.equal(estado.webhooks[0].motivo, "Firma inválida");
@@ -148,16 +153,16 @@ test("rechaza datos inválidos antes de llamar a la API", async t => {
     assert.equal((await json("POST", "/api/actividades", { nombre: "", capacidad: 10 })).status, 400);
     assert.equal((await json("POST", "/api/actividades", { nombre: "A", capacidad: 0 })).status, 400);
     assert.equal((await json("POST", "/api/actividades", { nombre: "A", capacidad: 5, metadata: { cancha: "Cancha 9" } })).status, 400);
-    assert.equal((await json("POST", `/api/actividades/${ACTIVIDAD}/reservas`, { participante: "x" })).status, 400, "sin clave de idempotencia");
+    assert.equal((await json("POST", `/api/actividades/${ACTIVIDAD}/reservas`, { participante: "x" })).status, 403, "el administrador no reserva");
     assert.equal(llamadas.length, 0);
 });
 
 test("las escrituras exigen JSON y el mismo origen", async t => {
-    const { base, json, llamadas } = await levantar(t);
+    const { base, json, llamadas, headers } = await levantar(t);
 
     const formulario = await fetch(`${base}/api/actividades`, {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        headers: { ...headers, "Content-Type": "application/x-www-form-urlencoded" },
         body: "nombre=A&capacidad=1"
     });
     assert.equal(formulario.status, 403);
@@ -185,14 +190,14 @@ test("reserva con la clave de idempotencia del navegador y pasa el 429 con Retry
         solicitarReserva: () => limite
             ? { status: 429, retryAfter: "3", cuerpo: { type: "urn:x", title: "Demasiadas solicitudes", status: 429 } }
             : { status: 202, cuerpo: reserva("pendiente", 1) }
-    });
+    }, "canchas", "jugador1");
 
     const admitida = await json("POST", `/api/actividades/${ACTIVIDAD}/reservas`, { participante: "jugador-1", clave: "abcdef123456" });
     assert.equal(admitida.status, 202);
-    assert.equal(llamadas[0].encabezados["Idempotency-Key"], "canchas-abcdef123456");
+    assert.match(llamadas[0].encabezados["Idempotency-Key"], /^canchas-[a-f0-9]{16}-abcdef123456$/);
 
     limite = true;
-    const limitada = await json("POST", `/api/actividades/${ACTIVIDAD}/reservas`, { participante: "jugador-2", clave: "abcdef123457" });
+    const limitada = await json("POST", `/api/actividades/${ACTIVIDAD}/reservas`, { participante: "jugador-1", clave: "abcdef123457" });
     assert.equal(limitada.status, 429);
     assert.equal(limitada.headers.get("retry-after"), "3");
 });
@@ -212,3 +217,28 @@ test("metadataDeActividad solo guarda campos conocidos y con formato válido", (
     assert.throws(() => metadataDeActividad(eventos, { hora: "25 h" }), /Hora/);
     assert.throws(() => perfil("otro"), /VITRINA_PERFIL/);
 });
+
+ for (const dominio of ["canchas","eventos"]) test(dominio+": sesión obligatoria, permisos y propiedad de reservas", async t => {
+ const {base,proyeccion,llamadas}=await levantar(t,{
+ solicitarReserva:{status:202,cuerpo:reserva("pendiente",1)},
+ consultarReserva:{status:200,cuerpo:reserva("confirmada",2,"otro")}
+ }, dominio);
+ assert.equal((await fetch(base+"/api/estado")).status,401);
+ const login=await fetch(base+"/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({usuario:"jugador1",password:"prueba"})});
+ assert.match(login.headers.get("set-cookie"), new RegExp("^"+dominio+"_sesion="));
+ const datos=await login.json();const headers={Cookie:login.headers.get("set-cookie").split(";")[0],"Content-Type":"application/json","X-CSRF-Token":datos.csrf};
+ const pedir=(ruta,body,extra={})=>fetch(base+ruta,{method:body===undefined?"GET":"POST",headers:{...headers,...extra},body:body===undefined?undefined:JSON.stringify(body)});
+ proyeccion.aplicarActividad(actividad);proyeccion.aplicarReserva(reserva("confirmada",2,"otro"));
+ assert.equal((await pedir("/api/actividades",{nombre:"x",capacidad:1})).status,403);
+ assert.equal((await pedir("/api/actividades/"+ACTIVIDAD+"/reservas",{clave:"prueba-123",participante:"otro"})).status,403);
+ assert.equal((await pedir("/api/actividades/"+ACTIVIDAD+"/reservas",{clave:"prueba-123"},{"X-CSRF-Token":"mal"})).status,403);
+ const detalle=await (await pedir("/api/actividades/"+ACTIVIDAD)).json();assert.deepEqual(detalle.reservas,[]);
+ assert.deepEqual(await (await pedir("/api/mis-reservas")).json(),[]);
+ assert.equal((await pedir("/api/reservas/"+reserva("confirmada",2).id+"/cancelacion",{})).status,404);
+ assert.equal(llamadas.some(x=>x.operacion==="cancelarReserva"),false);
+ assert.equal((await pedir("/api/actividades/"+ACTIVIDAD+"/reservas",{clave:"prueba-123"})).status,202);
+ const envio=llamadas.find(x=>x.operacion==="solicitarReserva");assert.equal(envio.cuerpo.participante,"jugador-1");
+ assert.notEqual(envio.encabezados["Idempotency-Key"],"canchas-prueba-123");
+ });
+
+for (const dominio of ["canchas","eventos"]) test(dominio+": administrador no reserva para nadie", async t => { const {json,llamadas}=await levantar(t,{},dominio); assert.equal((await json("POST",`/api/actividades/${ACTIVIDAD}/reservas`,{participante:"elegido",clave:"prueba-123"})).status,403); assert.equal(llamadas.length,0); });

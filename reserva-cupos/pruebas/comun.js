@@ -182,6 +182,18 @@ async function sesionAula(usuario) {
     };
 }
 
+async function sesionCliente(cliente, usuario) {
+    if (!["canchas", "eventos"].includes(cliente)) throw new Error("Cliente inválido");
+    const acceso = leerLocal("accesos-locales.txt").split(/\r?\n/).find(l => l.startsWith(cliente + "." + usuario + ": "));
+    if (!acceso) throw new Error("Falta el acceso de " + cliente + "." + usuario + "; ejecutar preparar");
+    const puerto = cliente === "canchas" ? 3003 : 3004;
+    const respuesta = await pedir("https://localhost:" + puerto + "/auth/login", {
+        metodo: "POST", cuerpo: { usuario, password: acceso.slice(acceso.indexOf(": ") + 2) }
+    });
+    if (respuesta.status !== 200) throw new Error("No se pudo iniciar sesión en " + cliente + " (HTTP " + respuesta.status + ")");
+    return { encabezados: { Cookie: respuesta.encabezados["set-cookie"][0].split(";")[0], "X-CSRF-Token": respuesta.datos.csrf } };
+}
+
 function aula(sesion) {
     return (ruta, opciones = {}) => pedir(`${AULA}${ruta}`, {
         ...opciones,
@@ -251,6 +263,7 @@ async function ejecutar(evidencia, prueba) {
 }
 
 module.exports = {
+    sesionCliente,
     RAIZ,
     API,
     AULA,
