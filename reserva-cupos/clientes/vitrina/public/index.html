@@ -1,94 +1,308 @@
 <!doctype html>
 <html lang="es">
-<head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Cliente de referencia</title>
-    <link rel="stylesheet" href="/estilos.css">
-    <link rel="stylesheet" href="/tema.css">
-    <script src="/app.js" defer></script>
-</head>
-<body>
-<header class="barra">
-    <div class="marca">
-        <span class="logo" id="logo" aria-hidden="true"></span>
-        <div>
-            <h1 id="nombre">Cliente</h1>
-            <p id="titulo" class="sutil"></p>
-        </div>
-    </div>
-    <div class="estado-tenant">
-        <span class="pastilla" id="sincronizacion">Conectando…</span>
-        <span class="sutil" id="tenant"></span>
-    </div>
-</header>
-
-<div class="aviso oculto" id="aviso" role="status"></div>
-
-<main class="tablero">
-    <section class="principal" aria-labelledby="titulo-actividades">
-        <div class="encabezado-seccion">
-            <h2 id="titulo-actividades">Actividades</h2>
-            <div class="acciones">
-                <form id="buscar" class="buscar" autocomplete="off">
-                    <label class="oculto-visual" for="buscar-id">Buscar por id</label>
-                    <input id="buscar-id" name="id" placeholder="Buscar por id (UUID)" spellcheck="false">
-                    <button type="submit" class="boton secundario">Buscar</button>
-                </form>
-                <button type="button" class="boton" id="nueva">Nueva</button>
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Reservas · Gestión</title>
+        <link rel="stylesheet" href="/estilos.css" />
+        <link rel="stylesheet" href="/tema.css" />
+        <script src="/app.js" defer></script>
+    </head>
+    <body>
+        <header class="barra">
+            <a class="marca" href="/" aria-label="Inicio"
+                ><span id="nombre">Reservas</span
+                ><span class="punto">.</span></a
+            ><span class="divisor"></span>
+            <p id="titulo" class="sutil">Gestión de reservas</p>
+            <div class="estado-tenant">
+                <span class="pastilla" id="sincronizacion" role="status"
+                    >Conectando…</span
+                ><button class="boton enlace" id="actualizar" type="button">
+                    Actualizar
+                </button>
             </div>
-        </div>
-        <div id="actividades" class="tarjetas"></div>
-    </section>
-
-    <aside class="lateral" aria-labelledby="titulo-webhooks">
-        <div class="encabezado-seccion">
-            <h2 id="titulo-webhooks">Webhooks recibidos</h2>
-            <span class="sutil" id="contador-webhooks"></span>
-        </div>
-        <p class="sutil nota">Firmados por el servicio con el secreto de este tenant (HMAC-SHA256). Una firma inválida se rechaza con 401.</p>
-        <ol id="webhooks" class="webhooks"></ol>
-    </aside>
-</main>
-
-<dialog id="dialogo-nueva" class="dialogo">
-    <form id="form-nueva" method="dialog" autocomplete="off">
-        <h2 id="titulo-nueva">Nueva actividad</h2>
-        <label>Nombre <input name="nombre" required maxlength="200"></label>
-        <label><span id="etiqueta-capacidad">Capacidad</span> <input name="capacidad" type="number" min="1" max="100000" required></label>
-        <div id="campos"></div>
-        <p class="error" id="error-nueva" role="alert"></p>
-        <div class="pie-dialogo">
-            <button type="button" class="boton secundario" data-cerrar>Cancelar</button>
-            <button type="submit" class="boton">Crear</button>
-        </div>
-    </form>
-</dialog>
-
-<dialog id="dialogo-detalle" class="dialogo ancho">
-    <div class="detalle">
-        <div class="cabecera-detalle">
-            <div>
-                <h2 id="detalle-nombre"></h2>
-                <p class="sutil" id="detalle-meta"></p>
-                <p class="sutil id-copiable" id="detalle-id"></p>
+        </header>
+        <main class="contenido">
+            <section class="bienvenida">
+                <div class="bienvenida-texto">
+                    <p class="ceja" id="ceja">TU ESPACIO DE GESTIÓN</p>
+                    <h1 id="presentacion">Cada lugar, bien organizado.</h1>
+                    <p class="bajada" id="descripcion">
+                        Creá, organizá y seguí tus reservas desde un mismo
+                        lugar.
+                    </p>
+                    <button class="boton" id="nueva" type="button">
+                        Crear actividad
+                    </button>
+                </div>
+                <div class="ilustracion" aria-hidden="true">
+                    <div class="dibujo-cancha">
+                        <div class="linea-media"></div>
+                        <div class="circulo-central"></div>
+                        <div class="area izquierda"></div>
+                        <div class="area derecha"></div>
+                        <span class="pelota"></span>
+                    </div>
+                    <div class="dibujo-entrada">
+                        <div class="entrada-estrella">✦</div>
+                        <div class="entrada-lineas">
+                            <span></span><span></span><span></span>
+                        </div>
+                        <div class="entrada-talon">TU ENTRADA</div>
+                    </div>
+                    <div class="detalle-ilustracion" id="detalle-ilustracion">
+                        Cada reserva cuenta
+                    </div>
+                </div>
+            </section>
+            <div class="aviso oculto" id="aviso" role="status"></div>
+            <section class="resumen" aria-label="Resumen de reservas">
+                <article class="indicador">
+                    <p id="etiqueta-total">Actividades creadas</p>
+                    <strong id="total-actividades">—</strong
+                    ><span id="resumen-abiertas"
+                        >Consultando disponibilidad</span
+                    >
+                </article>
+                <article class="indicador">
+                    <p id="etiqueta-libres">Lugares disponibles</p>
+                    <strong id="total-libres">—</strong
+                    ><span>En inscripciones abiertas</span>
+                </article>
+                <article class="indicador">
+                    <p id="etiqueta-confirmados">Reservas confirmadas</p>
+                    <strong id="total-confirmadas">—</strong
+                    ><span>Solicitudes con lugar asignado</span>
+                </article>
+            </section>
+            <div class="tablero">
+                <section class="principal" aria-labelledby="titulo-actividades">
+                    <div class="encabezado-seccion">
+                        <div>
+                            <p class="ceja" id="ceja-catalogo">TU AGENDA</p>
+                            <h2 id="titulo-actividades">Actividades</h2>
+                        </div>
+                        <span class="contador" id="cantidad-actividades"></span>
+                    </div>
+                    <div class="filtros">
+                        <label class="campo-busqueda"
+                            ><span class="oculto-visual" id="etiqueta-filtro"
+                                >Buscar por nombre o lugar</span
+                            ><input
+                                type="search"
+                                id="filtro-texto"
+                                placeholder="Buscar por nombre o lugar"
+                                aria-labelledby="etiqueta-filtro" /></label
+                        ><label
+                            ><span class="oculto-visual"
+                                >Filtrar disponibilidad</span
+                            ><select id="filtro-estado">
+                                <option value="todas">Todas</option>
+                                <option value="disponibles">
+                                    Con lugares disponibles
+                                </option>
+                                <option value="completas">Sin lugares</option>
+                                <option value="cerradas">
+                                    Inscripciones cerradas
+                                </option>
+                            </select></label
+                        >
+                    </div>
+                    <div id="actividades" class="tarjetas"></div>
+                </section>
+                <aside class="lateral">
+                    <div class="encabezado-seccion">
+                        <div>
+                            <p class="ceja">LO QUE ESTÁ PASANDO</p>
+                            <h2 id="titulo-webhooks">Actividad reciente</h2>
+                        </div>
+                        <span class="punto-vivo" aria-hidden="true"></span>
+                    </div>
+                    <p class="sutil nota" id="nota-actividad">
+                        Las novedades de tus reservas aparecen acá.
+                    </p>
+                    <ol id="webhooks" class="webhooks"></ol>
+                    <details class="tecnico">
+                        <summary>Información de integración</summary>
+                        <p class="sutil" id="tenant"></p>
+                        <p class="sutil" id="contador-webhooks"></p>
+                        <p class="sutil">
+                            Las notificaciones se verifican con la firma del
+                            servicio. Los cambios se recuperan automáticamente
+                            al reconectar.
+                        </p>
+                        <form id="buscar" class="buscar" autocomplete="off">
+                            <label for="buscar-id"
+                                >Consultar una referencia</label
+                            ><input
+                                id="buscar-id"
+                                name="id"
+                                placeholder="Identificador de la actividad"
+                                spellcheck="false"
+                            /><button type="submit" class="boton secundario">
+                                Consultar referencia
+                            </button>
+                        </form>
+                    </details>
+                </aside>
             </div>
-            <button type="button" class="boton secundario" data-cerrar aria-label="Cerrar">✕</button>
-        </div>
-        <div class="cifras" id="detalle-cifras"></div>
-        <div class="barra-progreso grande"><span id="detalle-progreso"></span></div>
-        <form id="form-reserva" class="fila-form" autocomplete="off">
-            <label class="oculto-visual" for="participante">Participante</label>
-            <input id="participante" name="participante" required maxlength="128">
-            <button type="submit" class="boton" id="boton-reservar">Reservar</button>
-            <button type="button" class="boton secundario" id="boton-estado">Cerrar inscripción</button>
-        </form>
-        <p class="sutil" id="resultado-reserva" role="status"></p>
-        <div class="pestanas" role="tablist" id="pestanas"></div>
-        <ul class="reservas" id="detalle-reservas"></ul>
-    </div>
-</dialog>
-
-<div class="tostadas" id="tostadas" aria-live="polite"></div>
-</body>
+            <footer>
+                <span id="pie-marca">Gestión de reservas</span
+                ><span
+                    >Una solicitud se confirma cuando el servicio asigna el
+                    lugar.</span
+                >
+            </footer>
+        </main>
+        <dialog
+            id="dialogo-nueva"
+            class="dialogo"
+            aria-labelledby="titulo-nueva"
+        >
+            <form id="form-nueva" autocomplete="off">
+                <div class="cabecera-detalle">
+                    <div>
+                        <p class="ceja">AMPLIÁ TU AGENDA</p>
+                        <h2 id="titulo-nueva">Nueva actividad</h2>
+                    </div>
+                    <button
+                        type="button"
+                        class="boton cerrar"
+                        data-cerrar
+                        aria-label="Cerrar formulario"
+                    >
+                        ✕
+                    </button>
+                </div>
+                <p class="sutil" id="nota-nueva">
+                    Completá los datos para abrir las reservas.
+                </p>
+                <label for="nuevo-nombre" id="etiqueta-nombre">Nombre</label
+                ><input
+                    id="nuevo-nombre"
+                    name="nombre"
+                    required
+                    maxlength="200"
+                />
+                <div class="grilla-form">
+                    <div>
+                        <label for="nueva-capacidad" id="etiqueta-capacidad"
+                            >Capacidad</label
+                        ><input
+                            id="nueva-capacidad"
+                            name="capacidad"
+                            type="number"
+                            min="1"
+                            max="100000"
+                            required
+                        />
+                    </div>
+                    <div id="campos"></div>
+                </div>
+                <p class="error" id="error-nueva" role="alert"></p>
+                <div class="pie-dialogo">
+                    <button type="button" class="boton secundario" data-cerrar>
+                        Volver</button
+                    ><button type="submit" class="boton" id="crear-actividad">
+                        Crear
+                    </button>
+                </div>
+            </form>
+        </dialog>
+        <dialog
+            id="dialogo-detalle"
+            class="dialogo ancho"
+            aria-labelledby="detalle-nombre"
+        >
+            <div class="detalle">
+                <div class="cabecera-detalle">
+                    <div>
+                        <p class="ceja" id="detalle-ceja">DETALLE</p>
+                        <h2 id="detalle-nombre"></h2>
+                        <p class="sutil" id="detalle-meta"></p>
+                    </div>
+                    <button
+                        type="button"
+                        class="boton cerrar"
+                        data-cerrar
+                        aria-label="Cerrar detalle"
+                    >
+                        ✕
+                    </button>
+                </div>
+                <div class="cifras" id="detalle-cifras"></div>
+                <div
+                    class="barra-progreso grande"
+                    role="img"
+                    aria-label="Ocupación de lugares"
+                >
+                    <span id="detalle-progreso"></span>
+                </div>
+                <section class="agregar-reserva">
+                    <h3 id="titulo-reserva">Agregar reserva</h3>
+                    <p id="nota-reserva" class="sutil">
+                        Ingresá la persona y esperá la confirmación de su lugar.
+                    </p>
+                    <form
+                        id="form-reserva"
+                        class="fila-form"
+                        autocomplete="off"
+                    >
+                        <label class="entrada-participante" for="participante"
+                            ><span id="etiqueta-participante">Participante</span
+                            ><input
+                                id="participante"
+                                name="participante"
+                                required
+                                maxlength="128" /></label
+                        ><button
+                            type="submit"
+                            class="boton"
+                            id="boton-reservar"
+                        >
+                            Reservar
+                        </button>
+                    </form>
+                    <p
+                        id="resultado-reserva"
+                        role="status"
+                        aria-live="polite"
+                    ></p>
+                </section>
+                <div class="encabezado-seccion reservas-encabezado">
+                    <h3 id="titulo-reservas">Reservas</h3>
+                    <button
+                        type="button"
+                        class="boton enlace"
+                        id="boton-estado"
+                    >
+                        Cerrar inscripciones
+                    </button>
+                </div>
+                <div
+                    class="pestanas"
+                    role="group"
+                    aria-label="Filtrar reservas por estado"
+                    id="pestanas"
+                ></div>
+                <ul class="reservas" id="detalle-reservas"></ul>
+                <div class="pie-detalle">
+                    <button
+                        class="boton enlace"
+                        id="ver-mas"
+                        type="button"
+                        hidden
+                    >
+                        Ver más
+                    </button>
+                    <details class="tecnico">
+                        <summary>Referencia de la actividad</summary>
+                        <p id="detalle-id" class="sutil"></p>
+                    </details>
+                </div>
+            </div>
+        </dialog>
+        <div class="tostadas" id="tostadas" aria-live="polite"></div>
+    </body>
 </html>
