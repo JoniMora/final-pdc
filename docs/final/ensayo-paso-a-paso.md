@@ -19,7 +19,7 @@ Los comandos son de macOS (zsh) y se corren desde `reserva-cupos`. En Windows (P
    sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain seguridad/local/ca.crt
    ```
    Cerrar y volver a abrir el navegador.
-4. **Credenciales:** abrir `seguridad/local/accesos-locales.txt`, anotar las de `admin`, `alumno1` y Grafana, y cerrarlo. No mostrarlo en pantalla.
+4. **Credenciales:** abrir `seguridad/local/accesos-locales.txt`, anotar las de `admin`, `alumno1` y Grafana (y, para la Parte 3, `canchas.admin`, `canchas.jugador1` y `eventos.admin`), y cerrarlo. No mostrarlo en pantalla.
 5. **Navegador**, tres ventanas:
    - **A (normal):** https://localhost:3001 → iniciar sesión como `admin`.
    - **B (privada):** https://localhost:3001 → iniciar sesión como `alumno1`. Tiene que ser privada para que no comparta la sesión con el admin.
@@ -195,9 +195,12 @@ Ventanas para mirar: **Grafana** (ventana C) y el **panel de Traefik**, https://
 
 Hasta acá, un solo cliente. El servicio es **multi-tenant**: Canchas (turnos de fútbol 5) y Eventos (entradas) son dos organizaciones más, cada una con su tenant, que `sistema.js demo` ya creó. Va **antes de la Parte 2 C** (después del failover hay que restaurar).
 
+Cada cliente tiene sus propias cuentas (no son las de Aula). Para entrar se usa el nombre sin el prefijo: `admin`, `jugador1` o `asistente1`, con la contraseña de `canchas.admin`, `canchas.jugador1`, etc. en `accesos-locales.txt`.
+
 Ventanas para agregar:
-- **D:** https://localhost:3003 (Canchas). Arriba a la derecha tiene que decir **Sincronizado**.
-- **E:** https://localhost:3004 (Eventos).
+- **D (pestaña nueva en la ventana normal):** https://localhost:3003 (Canchas) → iniciar sesión como `admin`. Arriba a la derecha tiene que decir **Al día**.
+- **D2 (pestaña nueva en la ventana privada B):** https://localhost:3003 → iniciar sesión como `jugador1`. Cada cliente usa su propia cookie, así que no se mezcla con la sesión de Aula.
+- **E (pestaña nueva en la ventana normal):** https://localhost:3004 (Eventos) → iniciar sesión como `admin`.
 - **C (Grafana):** bajar hasta los paneles **"Por tenant"**.
 
 En la pestaña 1, cargar las claves (la de Aula ya está en `$CLAVE`):
@@ -209,10 +212,11 @@ EVENTOS=$(cat seguridad/local/eventos/clave-api)
 
 ### A. Cada uno con su dominio (1 minuto)
 
-- **Ventana D (Canchas):** *Nuevo turno* → nombre "Turno de las 20", *Cancha 2*, 10 jugadores → *Crear*. Se abre el turno: reservar a "Juan Pérez".
-- **Qué se ve:** "Solicitud admitida (202): pendiente" y, enseguida, Juan pasa a *Confirmadas* y aparece en **Webhooks recibidos** (`confirmada`).
-- **Ventana E (Eventos):** *Nuevo evento* → "Recital", lugar "Teatro", 100 lugares.
-- **Qué decir:** es el mismo servicio con otro tenant. Cada cliente tiene su vocabulario, y sus datos de dominio (cancha, lugar, fecha) viajan en `metadata`, que el servicio guarda sin interpretar.
+- **Ventana D (Canchas, admin):** *Crear turno* → nombre "Turno de las 20", *Cancha 2*, fecha y hora, 10 jugadores → *Crear*.
+- **Ventana D2 (Canchas, jugador1):** abrir "Turno de las 20" → *Anotarme*. En **Mis turnos** aparece *Pendiente* y, enseguida, *Confirmada*.
+- **Ventana D (admin):** el turno muestra 1 confirmado y, en **Actividad reciente**, llega el webhook `confirmada` de `jugador-1`.
+- **Ventana E (Eventos, admin):** *Crear evento* → "Recital", lugar "Teatro", fecha y hora, 100 lugares.
+- **Qué decir:** es el mismo servicio con otro tenant. Cada cliente tiene su vocabulario, sus cuentas y sus roles: el administrador organiza y no reserva por otros (el servidor responde 403); el jugador reserva solo para sí, porque la identidad sale de la sesión. Los datos de dominio (cancha, lugar, fecha) viajan en `metadata`, que el servicio guarda sin interpretar.
 
 ### B. Ráfagas simultáneas a los tres (2 minutos)
 
@@ -222,7 +226,7 @@ EVENTOS=$(cat seguridad/local/eventos/clave-api)
   ```
   Crea una actividad de 10 cupos en cada tenant ("Turno de las 21 (ráfaga)", "Recital (ráfaga)" y "Materia de la ráfaga") y lanza 200 solicitudes a cada una: las 600 a la vez.
 - **Qué se ve:**
-  - En D y E aparece la actividad nueva: la barra se llena (10 de 10) y la columna de webhooks se llena de `confirmada` y `rechazada`.
+  - En D y E (admin) aparece la actividad nueva: se completan los 10 lugares y **Actividad reciente** se llena de `confirmada` y `rechazada`.
   - En A (Aula, admin) aparece la materia con 10 inscriptos.
   - En Grafana, "Por tenant: solicitudes": **Eventos** tiene 429; Canchas y Aula, solo 202.
   - k6 termina con `confirmadas=10 rechazadas=190 pendientes=0` para cada uno, tres líneas de `aislamiento ... HTTP 404` y, en *Por tenant*, respuestas 429 solo en `eventos` (en el ensayo, 143).
@@ -233,9 +237,9 @@ EVENTOS=$(cat seguridad/local/eventos/clave-api)
 
 ### C. Cada uno ve solo lo suyo (1 minuto)
 
-- **Ventana D (Canchas):** abrir "Turno de las 21 (ráfaga)" y hacer clic en el **id** (debajo del nombre): queda copiado.
-- **Ventana E (Eventos):** pegarlo en **Buscar por id** → *Buscar*.
-- **Qué se ve:** "No existe para el tenant Eventos (404): el servicio no muestra recursos de otro tenant".
+- **Ventana D (Canchas, admin):** abrir "Turno de las 21 (ráfaga)", desplegar **Referencia de la actividad** y copiar el identificador.
+- **Ventana E (Eventos, admin):** pegarlo en **Consultar una referencia** → *Consultar referencia*.
+- **Qué se ve:** "No encontramos esa referencia en este espacio.": la API respondió 404 a la clave de Eventos.
 - **Qué decir:** el tenant sale de la clave, nunca de la URL ni del cuerpo. Un recurso ajeno responde 404 y no 403, para no confirmar siquiera que existe.
 
 ### D. Se cae el receptor de webhooks de uno (2 minutos)
@@ -257,6 +261,7 @@ EVENTOS=$(cat seguridad/local/eventos/clave-api)
   docker compose start canchas
   ```
   Canchas rearma su vista desde el feed (las dos ráfagas, completas, en segundos) y, cuando el circuito prueba de nuevo, recibe los webhooks pendientes (en el ensayo, los 200 en menos de un minuto).
+- **Ventanas D y D2:** las sesiones de Canchas vivían en la memoria del proceso, así que al reiniciarse las dos vuelven al login. Volver a entrar como `admin` y `jugador1`: el turno y **Mis turnos** siguen ahí, reconstruidos desde el feed.
 - **Qué decir:** el circuit breaker es por tenant. Un receptor caído deja de recibir intentos y sus eventos esperan sin gastar reintentos, sin frenar a los demás. El feed garantiza que no se pierde nada.
 
 ## Después del ensayo
