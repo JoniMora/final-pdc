@@ -17,4 +17,4 @@ Las 01 a 05 transcriben cada comando, precedido por `$`, con su salida sin edita
 | [05-carga.txt](05-carga.txt) | k6 por HTTPS: la ráfaga de 500 sobre 10 cupos de la Entrega 3 da 10 confirmadas, 490 rechazadas y 0 cupos; con el mismo límite (10/s, ráfaga 20), el tenant saturado recibe 4929 respuestas `429` y el vecino ninguna. |
 | [fallos/resumen.md](fallos/resumen.md) | Matriz de fallos: un archivo por escenario con el efecto observado, la garantía verificada y el tiempo de recuperación; el último, el failover del primario con RTO y RPO. |
 
-Para repetirlas: [README de ejecución](../../../reserva-cupos/README.md#pruebas) y [certificación](../README.md#cómo-reproducir).
+Para repetirlas: [documento de pruebas](../../pruebas.md) y [certificación](../README.md#cómo-reproducir).

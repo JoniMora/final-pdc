@@ -22,4 +22,4 @@ Cada archivo de texto muestra el comando, precedido por `$`, su salida sin edita
 | [10-mensajes-fuera-de-contrato.txt](10-mensajes-fuera-de-contrato.txt) | Un comando y una entrega de webhook publicados a mano sin cumplir `asyncapi.yaml` van a la DLQ sin ejecutarse. |
 | [11-cambio-interno.txt](11-cambio-interno.txt) | Cambió la implementación de la API, el worker, el relay y el despliegue. El cliente de carga de la Entrega 3, sin cambios, obtiene 10 confirmadas, 490 rechazadas y 0 cupos con dos instancias de la API. |
 
-Las instrucciones para repetir cada prueba están en el [README de ejecución](../../../reserva-cupos/README.md) y en la [certificación de la entrega](../README.md#cómo-reproducir).
+Las instrucciones para repetir cada prueba están en la [guía de operación](../../operacion.md) y en la [certificación de la entrega](../README.md#cómo-reproducir).

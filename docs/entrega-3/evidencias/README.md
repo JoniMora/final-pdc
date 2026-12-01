@@ -33,6 +33,6 @@ creado en 02 con `crear-tenant.sql`.
 | [10-mysql-caido.txt](10-mysql-caido.txt) | Con el primario detenido la API responde `503` + `Retry-After` y el relay reintenta sin perder trabajo; al volver, todo se recupera sin intervención. |
 | [11-contrato.txt](11-contrato.txt) | El contrato `openapi.yaml` es válido según Redocly CLI. |
 
-Las instrucciones para repetir cada prueba están en el
-[README de ejecución](../../../reserva-cupos/README.md) y en la
+Las instrucciones para repetir cada prueba están en la
+[guía de operación](../../operacion.md) y en la
 [certificación de la entrega](../README.md#cómo-reproducir-el-caso-de-concurrencia-resuelto).

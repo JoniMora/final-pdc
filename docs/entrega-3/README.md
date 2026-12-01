@@ -79,7 +79,7 @@ La prueba con dos workers usa una única cola con dos consumidores, de modo que 
 
 ## Cómo reproducir el caso de concurrencia resuelto
 
-Desde `reserva-cupos`, con el entorno levantado y la réplica configurada ([README de ejecución](../../reserva-cupos/README.md)):
+Desde `reserva-cupos`, con el entorno levantado y la réplica configurada ([guía de operación](../operacion.md)):
 
 ```shell
 # 1. Crear un tenant y guardar la clave que se muestra
