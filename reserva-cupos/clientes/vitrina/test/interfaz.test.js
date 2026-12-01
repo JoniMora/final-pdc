@@ -293,3 +293,29 @@ for(const dominio of ["canchas","eventos"]) test(dominio+": usuario reserva para
  const envio=llamadas.find(x=>x.url.endsWith("/reservas"));assert.equal(JSON.parse(envio.body).participante,undefined);assert.equal(envio.headers["X-CSRF-Token"],"csrf-prueba");
  await esperar(()=>reservas.length===1);await refrescar();assert.match($("mis-lista").textContent,/Pendiente/);
 });
+
+test("login: intercepta el envío sin esperar /auth/me y reconoce fallos de red de cualquier navegador", async (t) => {
+    const dom = new JSDOM(fs.readFileSync(path.join(publicos, "login.html"), "utf8"), {
+        url: "https://canchas.test/login.html",
+        runScripts: "outside-only",
+    });
+    t.after(() => dom.window.close());
+    const w = dom.window;
+    w.AbortSignal = AbortSignal;
+    w.fetch = (ruta) => {
+        if (ruta === "/auth/me") return new Promise(() => {}); // nunca responde
+        if (ruta === "/auth/login") return Promise.reject(new TypeError("Load failed")); // texto de Safari
+        return Promise.resolve({ ok: true, json: async () => ({ id: "canchas", nombre: "Canchas" }) });
+    };
+    w.eval(fs.readFileSync(path.join(publicos, "acceso.js"), "utf8"));
+    const $ = (s) => w.document.querySelector(s);
+    $("#usuario").value = "canchas.jugador1";
+    $("#password").value = "solo-prueba";
+    const envio = new w.Event("submit", { bubbles: true, cancelable: true });
+    $("#login").dispatchEvent(envio);
+    assert.equal(envio.defaultPrevented, true);
+    await esperar(() => !$("#error-login").hidden);
+    assert.match($("#error-login").textContent, /No pudimos conectar/);
+    assert.equal($("button").disabled, false);
+    assert.equal($("button span[aria-hidden]").textContent, "→");
+});
