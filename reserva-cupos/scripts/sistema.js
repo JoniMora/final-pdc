@@ -241,7 +241,7 @@ const CLIENTES_LIVIANOS = [
 ];
 
 async function tenantsClientes() {
-    const { api, crearTenant, pedir } = require("../pruebas/comun");
+    const { api, crearTenant, pedir, sesionCliente } = require("../pruebas/comun");
 
     for (const cliente of CLIENTES_LIVIANOS) {
         const carpeta = path.join(RAIZ, "seguridad/local", cliente.id);
@@ -266,8 +266,9 @@ async function tenantsClientes() {
             console.log(`OK: tenant de ${cliente.nombre} creado (límite ${cliente.limite.por_segundo}/s)`);
         }
 
+        const sesion = await sesionCliente(cliente.id, "admin");
         await esperarQue(`${cliente.nombre} responde y lee su feed`, async () => {
-            const r = await pedir(`https://localhost:${cliente.puerto}/api/estado`, { timeoutMs: 5000 });
+            const r = await pedir(`https://localhost:${cliente.puerto}/api/estado`, { timeoutMs: 5000, encabezados: sesion.encabezados });
             return r.status === 200 && r.datos.tenant.configurado && r.datos.tenant.sincronizado_en && !r.datos.tenant.error;
         }, 60000);
     }

@@ -4,10 +4,11 @@
 // organizaciones a la vez, cada una con sus datos, su límite de tasa y su
 // webhook, sin verse entre sí.
 //
-// No tiene base propia ni cuentas de usuarios: lo usa el organizador. Las
-// personas, los roles y la contingencia con base local los muestra Aula.
+// Sin base propia: el administrador gestiona actividades y cada persona
+// autenticada consulta y opera exclusivamente sus reservas.
 
 const fs = require("node:fs");
+const crypto = require("node:crypto");
 const http = require("node:http");
 const https = require("node:https");
 const path = require("node:path");
@@ -18,6 +19,8 @@ const { perfil: elegirPerfil, metadataDeActividad } = require("./perfiles");
 const { crearProyeccion } = require("./proyeccion");
 const { crearSincronizacion } = require("./sincronizacion");
 const { crearCredenciales } = require("./credenciales");
+
+const { crearSeguridad, puedeVer } = require("../../../compartido/src/seguridad-personas");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CLAVE_IDEMPOTENCIA = /^[A-Za-z0-9_-]{8,64}$/;
@@ -53,7 +56,12 @@ function errorDeApi(respuesta, perfil) {
     }
 }
 
-function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion }) {
+function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion, seguridad }) {
+    seguridad ??= crearSeguridad({
+        archivo: process.env.USUARIOS_ARCHIVO || path.join(process.env.CREDENCIALES_DIR || "/credenciales", "usuarios.json"),
+        secure: Boolean(process.env.TLS_CERT), cookie: `${perfil.id}_sesion`,
+        roles: ["administrador", perfil.id === "canchas" ? "jugador" : "asistente"]
+    });
     const app = express();
     app.disable("x-powered-by");
 
@@ -125,20 +133,28 @@ function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion }) {
         res.json({ id, nombre, titulo, actividad, participante, capacidad, campos });
     });
 
+    seguridad.montar(app);
+    app.use("/api", seguridad.exigirTransporte, seguridad.autenticar);
+
     app.get("/api/estado", (req, res) => {
+        const admin = req.usuario.rol === "administrador";
+        const actividades = proyeccion.listar().map(a => {
+            if (admin) return a;
+            const { conteo, ...publica } = a;
+            return publica;
+        });
         res.json({
             tenant: {
-                ...credenciales.tenant(),
+                ...(admin ? credenciales.tenant() : {}),
                 configurado: Boolean(credenciales.clave()),
                 ...sincronizacion.estado
             },
-            actividades: proyeccion.listar(),
-            webhooks: proyeccion.webhooks(),
-            recibidos: proyeccion.recibidos()
+            actividades,
+            ...(admin ? { webhooks: proyeccion.webhooks(), recibidos: proyeccion.recibidos() } : {})
         });
     });
 
-    // Sin cuentas no hay sesión que robar, pero un sitio ajeno no debe poder
+    // Además de sesión y CSRF, un sitio ajeno no debe poder
     // crear ni cancelar nada desde el navegador del organizador: las
     // escrituras exigen JSON (un formulario de otro sitio no puede enviarlo
     // sin una consulta previa de CORS, que no se permite) y el mismo origen.
@@ -156,7 +172,7 @@ function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion }) {
         next();
     });
 
-    app.post("/api/actividades", async (req, res) => {
+    app.post("/api/actividades", seguridad.administrador, async (req, res) => {
         const nombre = typeof req.body?.nombre === "string" ? req.body.nombre.trim() : "";
         const capacidad = Number(req.body?.capacidad);
 
@@ -179,23 +195,41 @@ function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion }) {
         res.status(201).json(respuesta.cuerpo);
     });
 
+    app.get("/api/mis-reservas", async (req, res) => {
+        // El feed reconstruye las reservas propias incluso tras reiniciar el cliente.
+        await sincronizacion.sincronizar();
+        if (sincronizacion.estado.error) throw new ErrorDeCliente(503, "No se pudo actualizar el listado");
+        const propias = proyeccion.listar().flatMap(a =>
+            proyeccion.detalle(a.id).reservas.filter(r => r.participante === req.usuario.participante)
+                .map(r => ({ ...r, nombre_actividad: a.nombre })));
+        res.json(propias.sort((a,b) => b.creado_en.localeCompare(a.creado_en)));
+    });
+
+    function detalleParaUsuario(detalle, usuario) {
+        if (usuario.rol === "administrador") return detalle;
+        const { conteo, ...actividad } = detalle.actividad;
+        const reservas = detalle.reservas.filter(r => puedeVer(usuario, r));
+        const conteoPropio = Object.fromEntries(["pendiente", "confirmada", "rechazada", "cancelada", "fallida"].map(e => [e, reservas.filter(r => r.estado === e).length]));
+        return { actividad: { ...actividad, conteo: conteoPropio }, reservas };
+    }
+
     // Lo que ya está en la proyección sale de ella; un id desconocido se
     // consulta a la API (así se ve el 404 de un recurso de otro tenant).
     app.get("/api/actividades/:id", async (req, res) => {
         if (!UUID.test(req.params.id)) throw new ErrorDeCliente(400, "El id tiene que ser un UUID");
 
         const conocida = proyeccion.detalle(req.params.id);
-        if (conocida) return res.json(conocida);
+        if (conocida) return res.json(detalleParaUsuario(conocida, req.usuario));
 
         const respuesta = await api.llamar("consultarActividad", { parametros: { id: req.params.id } });
         if (respuesta.status !== 200) throw errorDeApi(respuesta, perfil);
 
         proyeccion.aplicarActividad(respuesta.cuerpo);
         sincronizacion.sincronizar();
-        res.json(proyeccion.detalle(req.params.id));
+        res.json(detalleParaUsuario(proyeccion.detalle(req.params.id), req.usuario));
     });
 
-    app.patch("/api/actividades/:id", async (req, res) => {
+    app.patch("/api/actividades/:id", seguridad.administrador, async (req, res) => {
         if (!UUID.test(req.params.id)) throw new ErrorDeCliente(400, "El id tiene que ser un UUID");
         if (!["abierta", "cerrada"].includes(req.body?.estado)) throw new ErrorDeCliente(400, "estado: abierta o cerrada");
 
@@ -214,7 +248,10 @@ function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion }) {
     app.post("/api/actividades/:id/reservas", async (req, res) => {
         if (!UUID.test(req.params.id)) throw new ErrorDeCliente(400, "El id tiene que ser un UUID");
 
-        const participante = typeof req.body?.participante === "string" ? req.body.participante.trim() : "";
+        const admin = req.usuario.rol === "administrador";
+        if (admin) throw new ErrorDeCliente(403, "Solo jugadores y asistentes pueden reservar su propio lugar");
+        const participante = admin ? (typeof req.body?.participante === "string" ? req.body.participante.trim() : "") : req.usuario.participante;
+        if (!admin && req.body?.participante && req.body.participante !== participante) throw new ErrorDeCliente(403, "Solo podés reservar para vos");
         if (!participante || participante.length > 128) {
             throw new ErrorDeCliente(400, `Falta el ${perfil.participante.singular} (hasta 128 caracteres)`);
         }
@@ -223,7 +260,7 @@ function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion }) {
         const respuesta = await api.llamar("solicitarReserva", {
             parametros: { id: req.params.id },
             cuerpo: { participante },
-            encabezados: { "Idempotency-Key": `${perfil.id}-${req.body.clave}` }
+            encabezados: { "Idempotency-Key": `${perfil.id}-${admin ? "" : crypto.createHash("sha256").update(participante).digest("hex").slice(0, 16) + "-"}${req.body.clave}` }
         });
         if (respuesta.status !== 202 && respuesta.status !== 200) throw errorDeApi(respuesta, perfil);
 
@@ -234,6 +271,9 @@ function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion }) {
     app.post("/api/reservas/:id/cancelacion", async (req, res) => {
         if (!UUID.test(req.params.id)) throw new ErrorDeCliente(400, "El id tiene que ser un UUID");
 
+        const previa = await api.llamar("consultarReserva", { parametros: { id: req.params.id } });
+        if (previa.status !== 200) throw errorDeApi(previa, perfil);
+        if (!puedeVer(req.usuario, previa.cuerpo)) throw new ErrorDeCliente(404, "Reserva no encontrada");
         const respuesta = await api.llamar("cancelarReserva", { parametros: { id: req.params.id } });
         if (respuesta.status !== 202 && respuesta.status !== 200) throw errorDeApi(respuesta, perfil);
 

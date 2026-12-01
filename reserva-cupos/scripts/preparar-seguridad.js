@@ -164,6 +164,26 @@ async function crearIdentidades() {
     return true;
 }
 
+// Cuentas independientes de cada cliente; los textos de acceso quedan fuera del montaje.
+async function crearIdentidadesCliente(cliente) {
+    const carpeta = path.join(DIRECTORIO, cliente);
+    fs.mkdirSync(carpeta, { recursive: true });
+    const archivo = path.join(carpeta, "usuarios.json");
+    if (fs.existsSync(archivo)) return false;
+    const rol = cliente === "canchas" ? "jugador" : "asistente";
+    const personas = [{ usuario: "admin", rol: "administrador", participante: null },
+        ...[1,2].map(n => ({ usuario: rol + n, rol, participante: rol + "-" + n }))];
+    const usuarios = [], accesos = [];
+    for (const persona of personas) {
+        const password = randomBytes(18).toString("base64url");
+        usuarios.push({ ...persona, activo: true, passwordHash: await hashPassword(password) });
+        accesos.push(cliente + "." + persona.usuario + ": " + password);
+    }
+    fs.writeFileSync(archivo, JSON.stringify(usuarios, null, 2) + "\n", { mode: 0o644 });
+    fs.appendFileSync(path.join(DIRECTORIO, "accesos-locales.txt"), "\n" + cliente + " (cuentas del cliente):\n" + accesos.join("\n") + "\n", { mode: 0o600 });
+    return true;
+}
+
 // Grafana la lee de un archivo (GF_SECURITY_ADMIN_PASSWORD__FILE) y la usa
 // al crear el usuario admin en un volumen nuevo. Va aparte de las
 // identidades para que una instalación anterior la reciba sin regenerar
@@ -204,6 +224,10 @@ async function main() {
             fs.mkdirSync(carpeta);
             creados.push(`carpeta de ${cliente}`);
         }
+    }
+
+    for (const cliente of CLIENTES_LIVIANOS) {
+        if (await crearIdentidadesCliente(cliente)) creados.push(`usuarios de ${cliente}`);
     }
 
     // Los contenedores corren con usuarios sin privilegios (node, mysql,
