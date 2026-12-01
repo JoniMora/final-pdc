@@ -266,3 +266,27 @@ test("login separado: error comprensible y sin volcar la respuesta del servidor"
     assert.equal(w.document.querySelector("pre"), null);
     assert.equal(w.document.querySelector("button").disabled, false);
 });
+
+test("login: intercepta el envío sin esperar /auth/me y reconoce fallos de red de cualquier navegador", async (t) => {
+    const dom = new JSDOM(fs.readFileSync(path.join(publico, "login.html"), "utf8"), {
+        url: "https://aula.test/login.html",
+        runScripts: "outside-only",
+    });
+    t.after(() => dom.window.close());
+    const w = dom.window;
+    w.fetch = (ruta) => {
+        if (ruta === "/auth/me") return new Promise(() => {}); // nunca responde
+        return Promise.reject(new TypeError("NetworkError when attempting to fetch resource.")); // texto de Firefox
+    };
+    w.eval(fs.readFileSync(path.join(publico, "acceso.js"), "utf8"));
+    const $ = (s) => w.document.querySelector(s);
+    $("#usuario").value = "alumno1";
+    $("#password").value = "solo-prueba";
+    const envio = new w.Event("submit", { bubbles: true, cancelable: true });
+    $("#login").dispatchEvent(envio);
+    assert.equal(envio.defaultPrevented, true);
+    await esperar(() => !$("#error-login").hidden);
+    assert.match($("#error-login").textContent, /No pudimos conectar con Aula/);
+    assert.equal($("button").disabled, false);
+    assert.equal($("button span[aria-hidden]").textContent, "→");
+});

@@ -12,20 +12,14 @@ fetch("/api/config", { cache: "no-store" }).then(r => { if (!r.ok) throw Error("
     document.getElementById("pie").textContent = config.nombre + " · Gestión de reservas";
 }).catch(() => { /* El formulario permite reintentar aunque no cargue la presentación. */ });
 
-(async () => {
-    try {
-        const r = await fetch("/auth/me", { cache: "no-store" });
-        if (r.ok) {
-            location.replace("/");
-            return;
-        }
-    } catch (_) {
-        /* Se puede reintentar desde el formulario. */
-    }
+(() => {
+    // El envío se intercepta apenas carga la página: si se esperara a /auth/me,
+    // un Enter temprano mandaría el formulario de forma nativa.
     const formulario = document.querySelector("#login");
+    const boton = formulario.querySelector("button");
+    const etiquetaBoton = boton.innerHTML;
     formulario.addEventListener("submit", async (evento) => {
         evento.preventDefault();
-        const boton = formulario.querySelector("button");
         const error = document.querySelector("#error-login");
         boton.disabled = true;
         boton.textContent = "Ingresando…";
@@ -56,14 +50,23 @@ fetch("/api/config", { cache: "no-store" }).then(r => { if (!r.ok) throw Error("
             formulario.elements.namedItem("password").value = "";
             location.replace("/");
         } catch (e) {
-            error.textContent =
-                e.message === "Failed to fetch"
-                    ? "No pudimos conectar con este espacio. Revisá tu conexión."
-                    : e.message;
+            // Los navegadores no coinciden en el texto de un fallo de red, pero sí en el tipo.
+            const sinConexion = e.name === "TypeError" || e.name === "TimeoutError";
+            error.textContent = sinConexion
+                ? "No pudimos conectar con este espacio. Revisá tu conexión."
+                : e.message;
             error.hidden = false;
         } finally {
             boton.disabled = false;
-            boton.textContent = "Ingresar →";
+            boton.innerHTML = etiquetaBoton;
         }
     });
+
+    fetch("/auth/me", { cache: "no-store" })
+        .then((r) => {
+            if (r.ok) location.replace("/");
+        })
+        .catch(() => {
+            /* Sin sesión o sin conexión: queda el formulario. */
+        });
 })();
