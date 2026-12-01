@@ -122,10 +122,9 @@ function crearApp({ perfil, api, credenciales, proyeccion, sincronizacion, segur
     app.get("/health", (req, res) => res.json({ estado: "ok", cliente: perfil.id }));
 
     app.get("/tema.css", (req, res) => {
-        const { acento, acentoOscuro, suave, suaveOscuro } = perfil.colores;
+        const { acento, suave } = perfil.colores;
         res.type("text/css").send(
-            `:root{--acento:${acento};--acento-suave:${suave}}\n` +
-            `@media (prefers-color-scheme: dark){:root{--acento:${acentoOscuro};--acento-suave:${suaveOscuro}}}\n`);
+            `:root{--acento:${acento};--acento-suave:${suave}}\n`);
     });
 
     app.get("/api/config", (req, res) => {

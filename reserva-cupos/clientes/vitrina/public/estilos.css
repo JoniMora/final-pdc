@@ -855,41 +855,7 @@ footer {
     color: var(--sutil);
     font-size: 11px;
 }
-@media (prefers-color-scheme: dark) {
-    :root {
-        --fondo: #141c1c;
-        --superficie: #1d2929;
-        --borde: #354343;
-        --texto: #edf3ef;
-        --sutil: #afbfba;
-        --ok: #a0dbb3;
-        --ok-fondo: #234a35;
-        --pendiente: #f3d699;
-        --pendiente-fondo: #51452a;
-        --error: #f2b5a6;
-        --error-fondo: #523630;
-        color-scheme: dark;
-    }
-    .eventos {
-        --fondo: #1c1824;
-        --superficie: #272030;
-        --borde: #44394d;
-        --texto: #f0eaf5;
-        --sutil: #c0b1cc;
-    }
-    .aviso {
-        background: #44391e;
-        color: #f3d699;
-    }
-    .insignia.cerrada,
-    .chip.cancelada {
-        background: #354343;
-        color: #bbc7c4;
-    }
-    .pastilla.ok:before {
-        background: #8ac49e;
-    }
-}
+
 @media (min-width: 1550px) {
     .contenido {
         max-width: 1420px;
