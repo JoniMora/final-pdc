@@ -206,8 +206,10 @@ Aula no es el único consumidor: **Canchas** (https://localhost:3003) y **Evento
 
 - **Tenant propio**, creado por `node scripts/sistema.js demo` con la API de administración: su clave, su secreto de webhook y su límite de tasa (Canchas 500 por segundo; Eventos 20, para mostrar que un tenant saturado no frena a los otros). Las credenciales quedan en `seguridad/local/canchas/` y `seguridad/local/eventos/`, que cada contenedor monta en solo lectura; no están en el Compose.
 - **Sin base propia:** arma su vista en memoria con el feed `/v1/cambios` (cada 2 s, desde su punto de control) y la mantiene al día con los webhooks firmados, que verifica con el mismo código que Aula ([`compartido/src/firma-webhook.js`](compartido/src/firma-webhook.js)). Si se reinicia, la reconstruye desde el feed. La contingencia con base local la muestra Aula.
-- **Lo usa el organizador:** crea actividades, reserva (con una `Idempotency-Key` por intento, que se repite al reintentar), cancela, abre y cierra la inscripción, y ve los webhooks que recibe, incluidos los rechazados por firma inválida. No tiene cuentas de usuarios finales (eso lo muestra Aula); las escrituras exigen JSON y el mismo origen.
-- **Buscar por id** consulta la API: la actividad de otro tenant responde `404`.
+- **Personas y roles propios:** cada cliente tiene sus cuentas (`usuarios.json` con hashes scrypt, que `preparar` genera en `seguridad/local/canchas/` y `seguridad/local/eventos/`; las contraseñas quedan en `accesos-locales.txt` como `canchas.admin`, `canchas.jugador1`, `eventos.asistente1`…), su cookie de sesión (`canchas_sesion`, `eventos_sesion`) y CSRF, con el mismo código que Aula ([`compartido/src/seguridad-personas.js`](compartido/src/seguridad-personas.js)).
+  - El **administrador** crea actividades, abre y cierra la inscripción, ve todas las reservas y los webhooks que recibe, incluidos los rechazados por firma inválida. No reserva por otros: el servidor responde `403`.
+  - El **jugador** (Canchas) o el **asistente** (Eventos) reserva solo para sí, porque el participante sale de la sesión, y ve y cancela solo sus reservas. Cada intento lleva una `Idempotency-Key` que se repite al reintentar.
+- **Consultar una referencia** consulta la API: la actividad de otro tenant responde `404`.
 
 Ráfaga simultánea sobre los tres (200 solicitudes a una actividad de 10 cupos de cada uno), con el 429 solo para Eventos y el 404 cruzado:
 
@@ -370,7 +372,7 @@ Exclusivamente para desarrollo local.
 
 - Redis es una sola instancia: si cae, `/v1` responde `503` hasta que vuelve (ver la matriz de fallos). Se eligió así, y no un límite por instancia, porque con N API ese límite se multiplicaría por N.
 - Las sesiones de Aula siguen en la memoria de su proceso: Aula es una sola instancia.
-- Canchas y Eventos no tienen cuentas: los usa el organizador desde el equipo (el puerto se publica solo en 127.0.0.1). Su vista vive en memoria y se reconstruye desde el feed al reiniciar.
+- Canchas y Eventos se publican solo en 127.0.0.1. Su vista y sus sesiones viven en memoria: al reiniciar, la vista se reconstruye desde el feed y las personas tienen que volver a iniciar sesión.
 - El estado de los circuitos del notificador es de su proceso: con varios notificadores, cada uno tendría su propio circuito por tenant.
 - Cambiar la cantidad de particiones con tráfico en curso puede desordenar los comandos de una actividad mientras dura el cambio (los que ya estaban en la cola vieja y los nuevos). Hacerlo con la carga detenida.
 - Se autentica cada servidor con su certificado; los clientes se autentican con credenciales, no con certificados (sin mTLS). La CA es local y sin rotación automática.

@@ -27,9 +27,11 @@ Pruebas de Vitrina: 31 aprobadas, sin fallos ni omisiones. Incluyen ambos perfil
 
 Regresión de Aula: 26 aprobadas, 5 omitidas por requerir Prism, sin fallos. La seguridad común se extrajo a compartido/src/seguridad-personas.js y Aula conserva su interfaz anterior.
 
-La ejecución con Docker y la revisión visual del nuevo login quedan pendientes en el equipo: esta sesión no tiene acceso a la tubería del motor Docker.
+En Docker, el CI levanta todo con `node scripts/sistema.js demo` desde volúmenes vacíos: para comprobar que Canchas y Eventos leen su feed, `demo` inicia sesión como `admin` en cada uno, así que el login, las cuentas generadas por `preparar` y su montaje en los contenedores quedan probados en cada corrida.
 
-Desde reserva-cupos:
+**Pendiente:** la revisión visual del login y de las pantallas de cada rol, con capturas en `docs/final/ensayos/`, como en [Aula por rol](aula-por-rol.md).
+
+Para revisarlas, desde `reserva-cupos`:
 
 ```powershell
 node scripts/sistema.js preparar
