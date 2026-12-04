@@ -103,7 +103,7 @@ node scripts/sistema.js seguridad           # suites de API, Aula y cifrado
 node scripts/sistema.js fallos              # matriz completa; el failover va último
 ```
 
-Las demás pruebas (Schemathesis, k6 y oasdiff) y el detalle de cada comando están en el [README de ejecución](../../reserva-cupos/README.md#pruebas) y en las [evidencias](evidencias/README.md).
+Las demás pruebas (Schemathesis, k6 y oasdiff) y el detalle de cada comando están en el [documento de pruebas](../pruebas.md) y en las [evidencias](evidencias/README.md).
 
 ## Texto de la certificación
 

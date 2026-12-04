@@ -25,5 +25,5 @@ la salida.
 | [aula-registros.png](aula-registros.png) | Registros guardados en PostgreSQL desde la interfaz de Aula (los mismos de 03). |
 | [aula-postgresql-detenido.png](aula-postgresql-detenido.png) | Con PostgreSQL detenido: estado "no disponible", consulta rechazada con HTTP 503 y mensaje aceptado con HTTP 202 (su identificador figura en el log del worker de 03). |
 
-Las instrucciones para repetir cada prueba están en el
-[README de ejecución](../../../reserva-cupos/README.md).
+Las instrucciones para repetir cada prueba están en la
+[guía de operación](../../operacion.md).

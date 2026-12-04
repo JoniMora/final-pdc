@@ -89,7 +89,7 @@ Al principio, la fase con estado casi no llegaba a la cancelación: Schemathesis
 
 ## Cómo reproducir
 
-Desde `reserva-cupos`, con el entorno levantado (ver [README de ejecución](../../reserva-cupos/README.md)):
+Desde `reserva-cupos`, con el entorno levantado (ver [guía de operación](../operacion.md)):
 
 ```shell
 # Contratos válidos y compatibles con la Entrega 3 y con main
